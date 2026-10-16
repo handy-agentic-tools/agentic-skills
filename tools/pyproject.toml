@@ -22,4 +22,4 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 "agentic_skills_tools.common" = ["*.sh"]
-"agentic_skills_tools.marshal" = ["scripts/*", "tools/*", "examples/**/*"]
+"agentic_skills_tools.marshal" = ["scripts/*", "tools/*", "examples/**/*", "examples/*/seed/.gitignore"]

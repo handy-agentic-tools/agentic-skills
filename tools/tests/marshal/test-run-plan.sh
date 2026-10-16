@@ -6,7 +6,7 @@ eval "$(marshal paths)"
 . "$MARSHAL_LIB_DIR/assert-lib.sh"
 . "$MARSHAL_LIB_DIR/plan-lib.sh"
 find_cwltool test-run-plan.sh || exit 2
-RUN="marshal run-plan"
+RUN="$(command -v marshal) run-plan"  # absolute: cases below replace PATH
 
 repo="$TMP/repo"
 mkdir -p "$repo/plans"

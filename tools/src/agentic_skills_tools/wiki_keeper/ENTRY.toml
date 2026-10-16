@@ -1,0 +1,9 @@
+# Lines to merge into tools/pyproject.toml
+[project.scripts]
+wiki-keeper = "agentic_skills_tools.wiki_keeper.cli:main"
+
+[project.optional-dependencies]
+# none: defuddle, curl and node are external, see `wiki-keeper doctor`
+
+[tool.setuptools.package-data]
+"agentic_skills_tools.wiki_keeper" = ["scripts/*"]

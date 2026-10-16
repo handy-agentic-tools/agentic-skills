@@ -1,0 +1,6 @@
+# Lines to merge into tools/pyproject.toml
+[project.scripts]
+design-maker = "agentic_skills_tools.design_maker.cli:main"
+
+[project.optional-dependencies]
+# none: lint uses only the standard library

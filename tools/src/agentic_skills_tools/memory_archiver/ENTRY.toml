@@ -1,0 +1,6 @@
+# Lines to merge into tools/pyproject.toml
+[project.scripts]
+memory-archiver = "agentic_skills_tools.memory_archiver.cli:main"
+
+[project.optional-dependencies]
+# none: archive uses only the standard library

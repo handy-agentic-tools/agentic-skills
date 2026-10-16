@@ -1,0 +1,10 @@
+# Lines this group adds to tools/pyproject.toml
+[project.scripts]
+guild = "agentic_skills_tools.guild.cli:main"
+
+[project.optional-dependencies]
+# browser-audit and find-build; gh, jq, node are installed from their own source
+guild = ["playwright"]
+
+[tool.setuptools.package-data]
+"agentic_skills_tools.guild" = ["scripts/*"]

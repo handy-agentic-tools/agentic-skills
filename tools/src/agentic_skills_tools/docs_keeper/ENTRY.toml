@@ -1,9 +1,0 @@
-# Lines this group adds to tools/pyproject.toml
-[project.scripts]
-docs-keeper = "agentic_skills_tools.docs_keeper.cli:main"
-
-[project.optional-dependencies]
-# none: needs only bash and python3
-
-[tool.setuptools.package-data]
-"agentic_skills_tools.docs_keeper" = ["scripts/*"]

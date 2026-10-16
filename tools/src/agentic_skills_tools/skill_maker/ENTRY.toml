@@ -1,0 +1,8 @@
+# For the integrator: merge into tools/pyproject.toml.
+[project.scripts]
+skill-maker = "agentic_skills_tools.skill_maker.cli:main"
+
+# No optional extras: the group needs the standard library only.
+# External tools checked by `skill-maker doctor`: git, node.
+# Environment: SKILL_MAKER_DIR points critic-evidence (and the tests) at a skill-maker
+# skill checkout; default ~/.claude/skills/skill-maker.

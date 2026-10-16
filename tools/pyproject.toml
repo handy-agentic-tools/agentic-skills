@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agentic-skills-tools"
+version = "0.1.0"
+description = "Commands the agentic skills run: one subcommand group per plugin"
+requires-python = ">=3.9"
+dependencies = []
+
+[project.optional-dependencies]
+# The cwltool pin must equal src/agentic_skills_tools/marshal/scripts/cwltool.pin
+# (tests/marshal/test-doctor.sh checks it).
+marshal = ["cwltool==3.2.20260720092025", "ruamel.yaml"]
+
+[project.scripts]
+marshal = "agentic_skills_tools.marshal.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+"agentic_skills_tools.common" = ["*.sh"]
+"agentic_skills_tools.marshal" = ["scripts/*", "tools/*", "examples/**/*"]

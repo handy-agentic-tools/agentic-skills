@@ -8,9 +8,10 @@
 set -uo pipefail
 me=run.sh
 EX="$(cd "$(dirname "$0")" && pwd)"   # plan-lib.sh owns HERE, so this one is EX
-S="$EX/../../scripts"
-Q="$EX/../../../flp-product-manager/scripts"   # the queue scripts live in that skill
-. "$S/plan-lib.sh"
+# `marshal example small-project` sets these; run by hand, eval "$(marshal paths)" first.
+S="${MARSHAL_SCRIPTS:?run it with: marshal example small-project}"
+Q="$S"
+. "${MARSHAL_LIB_DIR:?run it with: marshal example small-project}/plan-lib.sh"
 find_cwltool "$me" || exit 2
 
 work="${PLAN_EXAMPLE_DIR:-$(mktemp -d)}"

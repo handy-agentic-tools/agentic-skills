@@ -8,6 +8,7 @@ from agentic_skills_tools.common.shell import COMMON_DIR, run_script
 
 HERE = Path(__file__).resolve().parent
 SCRIPTS = HERE / "scripts"
+EXAMPLES = HERE / "examples"
 
 SHELL = {
     "validate-plan": "validate a plan with the standard and this skill's rules",
@@ -47,13 +48,31 @@ def tools():
     ]
 
 
+def examples():
+    return sorted(d.name for d in EXAMPLES.iterdir() if (d / "run.sh").is_file())
+
+
+def example(rest):
+    names = examples()
+    if not rest:
+        print("examples (run one with: marshal example NAME):")
+        for n in names:
+            print(f"  {n}")
+        return 0
+    if rest[0] not in names:
+        print(f"marshal: no example {rest[0]!r}; have: {', '.join(names)}", file=sys.stderr)
+        return 2
+    return run_script(EXAMPLES / rest[0] / "run.sh", rest[1:], env())
+
+
 def usage():
     lines = ["usage: marshal <command> [args]", "", "commands:"]
     for n, d in SHELL.items():
         lines.append(f"  {n:18}{d}")
     for n, (_, d) in PYTHON.items():
         lines.append(f"  {n:18}{d}")
-    lines += [f"  {'doctor':18}list missing external tools and how to install them",
+    lines += [f"  {'example':18}run a packaged worked example (no NAME: list them)",
+              f"  {'doctor':18}list missing external tools and how to install them",
               f"  {'paths':18}print MARSHAL_* variables for tests (--env)"]
     return "\n".join(lines)
 
@@ -66,6 +85,8 @@ def main(argv=None):
     cmd, rest = argv[0], argv[1:]
     if cmd == "doctor":
         return doctor.run_doctor("marshal", tools())
+    if cmd == "example":
+        return example(rest)
     if cmd == "paths":
         for k, v in env().items():
             print(f"export {k}='{v}'")

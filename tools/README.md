@@ -43,3 +43,18 @@ pass/fail/skip summary and exits non-zero on any failure.
   otherwise those tests report as skipped.
 - `NO_INSTALL=1` uses the commands already on PATH; `VENV=<dir>` keeps the venv;
   `EXTRAS=<list>` changes the installed extras; `STRICT=1` fails on skips.
+
+## Release gate
+
+```sh
+bash publication/release-ready.sh [SKILL_MAKER_DIR]
+```
+
+Run it before a release. It installs `./tools[all]` into a fresh venv, runs
+`<group> --help` and `<group> doctor` for all seven groups, then `run-all.sh` with
+`STRICT=1`, and exits non-zero on any failure.
+
+## Worked example
+
+`marshal example` lists the packaged examples; `marshal example small-project` runs
+one with the `MARSHAL_*` variables already set, so no `eval "$(marshal paths)"`.

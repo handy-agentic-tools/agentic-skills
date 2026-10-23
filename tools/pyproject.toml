@@ -13,13 +13,26 @@ dependencies = []
 # The cwltool pin must equal src/agentic_skills_tools/marshal/scripts/cwltool.pin
 # (tests/marshal/test-doctor.sh checks it).
 marshal = ["cwltool==3.2.20260720092025", "ruamel.yaml"]
+# browser-audit and find-build; gh, jq, node are installed from their own source
+guild = ["playwright"]
+# Every extra above, by self-reference.
+all = ["agentic-skills-tools[marshal,guild]"]
 
 [project.scripts]
 marshal = "agentic_skills_tools.marshal.cli:main"
+skill-maker = "agentic_skills_tools.skill_maker.cli:main"
+docs-keeper = "agentic_skills_tools.docs_keeper.cli:main"
+guild = "agentic_skills_tools.guild.cli:main"
+design-maker = "agentic_skills_tools.design_maker.cli:main"
+wiki-keeper = "agentic_skills_tools.wiki_keeper.cli:main"
+memory-archiver = "agentic_skills_tools.memory_archiver.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
 "agentic_skills_tools.common" = ["*.sh"]
-"agentic_skills_tools.marshal" = ["scripts/*", "tools/*", "examples/**/*"]
+"agentic_skills_tools.marshal" = ["scripts/*", "tools/*", "examples/**/*", "examples/*/seed/.gitignore"]
+"agentic_skills_tools.docs_keeper" = ["scripts/*"]
+"agentic_skills_tools.guild" = ["scripts/*"]
+"agentic_skills_tools.wiki_keeper" = ["scripts/*"]

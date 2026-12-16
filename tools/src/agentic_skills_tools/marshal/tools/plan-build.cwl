@@ -14,12 +14,17 @@ label: Dispatch one step's brief to an agent, with its inputs pinned.
 # `mode` is the one trade this tool cannot make for a plan, so it has no default
 # and an unnamed one is refused. The two are under `inputs.mode` below.
 #
-# `skill` heads the brief with a slash command and widens the setting sources.
-# Measured against claude 2.1.275: under `--setting-sources project`, which is
-# what every dispatch passed before, the binary answers that the slash command
-# "isn't available in this session"; the same prompt under `user,project`
-# resolves it, and so does one passing no `--setting-sources` at all. A skill
-# installed at user level is what `project` alone excludes.
+# `skill` arrives as the system prompt, never as a prefix on the brief. The
+# old `/flp:<skill>` prefix needed the plugin installed under the HOME the
+# agent itself reads, so a wrapper binary running the agent under another HOME
+# handed the model the prefix as literal text and the agent ran without the
+# skill. The tool resolves the skill's directory itself - the skills_root input
+# first, then the skills and the plugins under the declared HOME - and
+# dispatches with `--append-system-prompt` carrying the whole SKILL.md under a
+# heading that names the directory, plus `--add-dir` opening it. A name that
+# resolves to nothing refuses the step: dispatching without the skill runs it
+# blind. A ZCode binary, which has no system-prompt flag, gets the same text in
+# front of the brief instead.
 #
 # Every exit path writes log.txt, including the refusals: the output is declared,
 # so a path that leaves it missing gets the refusal buried under cwltool's own
@@ -69,11 +74,35 @@ arguments:
       # After the branch above rather than before it: that branch rebuilds the
       # brief out of "$3" instead of appending to it, so a prepend written first
       # is discarded on every step naming a check - which is every agent step a
-      # plan writes, the skill-owned ones among them.
+      # plan writes, the skill-owned ones among them. The skill never touches
+      # the brief now: it rides the system prompt, so no rebuild can drop it.
       sources=project
-      [ -n "$9" ] && { sources=user,project; brief="/$9
+      skill_dir="" skill_text=""
+      if [ -n "$9" ]; then
+        sname="\${9##*:}"
+        [ -n "\${11}" ] && [ -f "\${11}/$sname/SKILL.md" ] \
+          && skill_dir="\$(cd -P "\${11}/$sname" 2>/dev/null && pwd)"
+        if [ -z "$skill_dir" ] && [ -n "$5" ] && [ -f "$5/.claude/skills/$sname/SKILL.md" ]; then
+          skill_dir="\$(cd -P "$5/.claude/skills/$sname" 2>/dev/null && pwd)"
+        fi
+        if [ -z "$skill_dir" ] && [ -n "$5" ]; then
+          hit="\$(find "$5/.claude/plugins" -maxdepth 6 -type f -path "*/$sname/SKILL.md" 2>/dev/null | sed -n 1p)"
+          [ -n "$hit" ] && skill_dir="\$(dirname "$hit")"
+        fi
+        [ -n "$skill_dir" ] && [ -f "$skill_dir/SKILL.md" ] \
+          || refuse "REFUSED: this step names the skill $9 and nothing resolves it.
 
-      $brief"; }
+      skill: <plugin>:<name> or <name>, as the plan writes it
+
+      The skill's directory is looked for under, in order: the skills_root
+      input, the skills the step's declared home holds, and the plugins under
+      that home. A step dispatched without its skill runs blind, so a name
+      that resolves to nothing is refused rather than run." 5
+        skill_body="\$(cat "$skill_dir/SKILL.md")"
+        skill_text="The skill this step runs under is at $skill_dir. Read every path it names against that directory.
+
+      $skill_body"
+      fi
       cd "$0" || refuse "no such repository: $0" 1
       [ -n "$5" ] && export HOME="$5"
       if bash -uo pipefail -c "$4" >/dev/null 2>&1; then
@@ -108,11 +137,16 @@ arguments:
       ZCode documents no equivalent, so a sandbox named here is a boundary
       this dispatch cannot hold - refuse rather than run unconfined." 5
         set -- --mode edit --json -p "$brief"
+        [ -n "$skill_text" ] && set -- --mode edit --json -p "$skill_text
+
+      $brief"
       else
         set -- $isolation --strict-mcp-config --setting-sources "$sources" \
              --model "$model" --permission-mode acceptEdits \
              --output-format json
         [ -n "$sandbox" ] && set -- "$@" --settings "$sandbox"
+        [ -n "$skill_text" ] && set -- "$@" \
+             --append-system-prompt "$skill_text" --add-dir "$skill_dir"
         set -- "$@" -p "$brief"
       fi
       "$bin" "$@" > "$out/log.txt" 2>&1
@@ -157,6 +191,8 @@ arguments:
     valueFrom: $(inputs.skill)
   - position: 12
     valueFrom: $(inputs.sandbox)
+  - position: 13
+    valueFrom: $(inputs.skills_root)
 inputs:
   repo:
     type: string
@@ -207,12 +243,26 @@ inputs:
     default: ""
     doc: >
       the skill this step's agent runs under, written without its leading slash
-      as `<plugin>:<name>` or `<name>`. The tool heads the brief with the slash
-      command and dispatches with `--setting-sources user,project`, because
-      `project` alone leaves a user-level skill unresolved. A repository rule
-      leaving a file in one skill's keeping is a fact the plan knows, so it is a
-      declared field here rather than a paragraph the brief asks for. Empty is
-      not refused: most steps run under no skill, and the dispatch is unchanged.
+      as `<plugin>:<name>` or `<name>`. The tool resolves the skill's directory
+      itself and hands the binary the skill's whole SKILL.md as the system
+      prompt, with `--add-dir` opening that directory, because a
+      `/flp:<skill>` prefix needs the plugin installed under the HOME the
+      agent itself reads and a wrapper binary running the agent under another
+      HOME hands the model the prefix as literal text. A name that nothing
+      resolves is refused. A ZCode binary, which has no system-prompt flag,
+      gets the same text in front of the brief. Empty is not refused: most
+      steps run under no skill, and the dispatch is unchanged.
+  skills_root:
+    type: string
+    default: ""
+    doc: >
+      the directory a step's skills are resolved against, absolute, holding
+      one directory per skill. It is the first place the tool looks for the
+      skill a step names, before the skills and the plugins under the home the
+      step declares. A checkout of the skills repository names it, so a plan
+      runs against the working tree; empty leaves the resolution to what the
+      declared home holds, which is nothing under a wrapper binary that
+      rewrote it.
   sandbox:
     type: string
     default: ""

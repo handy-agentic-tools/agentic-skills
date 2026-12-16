@@ -46,13 +46,14 @@ chmod +x "$stub"
 # One job file per case, differing only in the fields each case is about. Every
 # case starts from the seed commit, because a step commits: a case reading the
 # tree the one before it left would be judging another case's work.
-job() { # job <claude> <done_when> [mode] [checks] [commit] [skill] [sandbox] [model]
+job() { # job <claude> <done_when> [mode] [checks] [commit] [skill] [sandbox] [model] [skills_root]
   printf 'repo: %s\nclaude: %s\nhome: %s\nmodel: %s\nbrief: |\n  do the thing\ndone_when: "%s"\ncommit: "%s"\n' \
     "$repo" "$1" "$home" "${8-a-pinned-model}" "$2" "${5-a step lands its own work}" > "$TMP/job.yml"
   [ "$#" -ge 3 ] && printf 'mode: %s\n' "$3" >> "$TMP/job.yml"
   [ -n "${4-}" ] && printf 'checks: |\n  %s\n' "$4" >> "$TMP/job.yml"
   [ -n "${6-}" ] && printf 'skill: %s\n' "$6" >> "$TMP/job.yml"
   [ -n "${7-}" ] && printf 'sandbox: "%s"\n' "$7" >> "$TMP/job.yml"
+  [ -n "${9-}" ] && printf 'skills_root: "%s"\n' "$9" >> "$TMP/job.yml"
   git -C "$repo" reset -q --hard "$sha"
   git -C "$repo" clean -qfd
   ( cd "$TMP" && "$CWLTOOL" --outdir "$TMP/out" "$TOOL" "$TMP/job.yml" 2>&1 )
@@ -187,31 +188,44 @@ assert_not "a step naming none adds no empty preamble" "has to exit 0" "$prompt"
 echo
 echo "case: the skill the agent runs under"
 # A repository rule can leave a file in one skill's keeping, and a brief asking
-# the agent in prose to load it is not the mechanism. Measured against claude
-# 2.1.275: under `--setting-sources project`, which every dispatch passed, the
-# binary answers that the slash command "isn't available in this session", and
-# under `user,project` the same prompt resolves it. So the plan names the skill,
-# the tool heads the brief with its slash command, and the sources widen.
+# the agent in prose to load it is not the mechanism. Neither was the old one: a
+# `/flp:<skill>` prefix needs the plugin installed under the HOME the agent
+# itself reads, and a wrapper binary that runs the agent under another HOME -
+# empty here - hands the model the prefix as literal text. So the tool resolves
+# the skill's directory itself and hands the binary the skill's whole SKILL.md
+# as the system prompt, whatever the agent's own settings can resolve.
+skills="$TMP/skills"
+mkdir -p "$skills/flp-agentic-worker"
+printf -- '---\nname: flp-agentic-worker\n---\n\nThe worker skill body. WORKER-SKILL-MARKER.\n' \
+  > "$skills/flp-agentic-worker/SKILL.md"
+wrap="$TMP/stub-wrap"
+printf '#!/usr/bin/env bash\nHOME= exec %q "$@"\n' "$stub" > "$wrap"
+chmod +x "$wrap"
 msg="a step lands its own work"
-out="$(job "$stub" "test -f never-there" bare "" "$msg" flp-architect:flp-architect)"; code=$?
+out="$(job "$wrap" "test -f never-there" bare '' "$msg" flp:flp-agentic-worker '' a-pinned-model "$skills")"; code=$?
 [ "$code" -eq 0 ] || { echo "  FAIL exit $code with a skill named, wanted 0"; fails=$((fails+1)); }
 prompt="$(cat "$repo/agent-was-invoked" 2>/dev/null)"
 argv="$(cat "$repo/agent-argv" 2>/dev/null)"
-assert "the slash command opens the prompt" "/flp-architect:flp-architect" "$(printf '%s' "$prompt" | head -1)"
-assert "the brief itself survives under it" "do the thing" "$prompt"
-assert "and the user's settings load too"   "[--setting-sources] [user,project]" "$argv"
+assert "the skill arrives as the system prompt" \
+  "[--append-system-prompt] [The skill this step runs under is at $skills/flp-agentic-worker" "$argv"
+assert "the whole SKILL.md is in it" "WORKER-SKILL-MARKER" "$argv"
+assert "and the skill's directory is opened to it" "[--add-dir] [$skills/flp-agentic-worker]" "$argv"
+[ "$(printf '%s' "$prompt" | head -1)" = "do the thing" ] \
+  || { echo "  FAIL the brief no longer opens the prompt"; fails=$((fails+1)); }
+assert_not "no /flp: prefix survives anywhere" "/flp:" "$prompt"
+assert "and the settings sources stay the project's" "[--setting-sources] [project]" "$argv"
 
 # Every agent step a real plan writes wires `checks`, and that branch rebuilds
 # the brief from the plan's own text rather than appending to it. A skill that
 # survives only without checks is therefore one no plan would ever get.
-out="$(job "$stub" "test -f never-there" project 'grep -qx READY out.txt' "$msg" flp-architect:flp-architect)"; code=$?
+out="$(job "$stub" "test -f never-there" project 'grep -qx READY out.txt' "$msg" flp:flp-agentic-worker '' a-pinned-model "$skills")"; code=$?
 [ "$code" -eq 0 ] || { echo "  FAIL exit $code with a skill and checks, wanted 0"; fails=$((fails+1)); }
 prompt="$(cat "$repo/agent-was-invoked" 2>/dev/null)"
 argv="$(cat "$repo/agent-argv" 2>/dev/null)"
-assert "naming both still opens on the skill" "/flp-architect:flp-architect" "$(printf '%s' "$prompt" | head -1)"
+assert "naming both still hands the skill over" "[--append-system-prompt] [The skill this step runs under is at $skills/flp-agentic-worker" "$argv"
 assert "and still carries the judging command" "grep -qx READY out.txt" "$prompt"
 assert "and still says what the work is for"   "do the thing" "$prompt"
-assert "and widens the sources in this mode too" "[--setting-sources] [user,project]" "$argv"
+assert "the sources stay the project's here too" "[--setting-sources] [project]" "$argv"
 
 # Most steps need no skill, so naming none has to dispatch as it did before.
 out="$(job "$stub" "test -f never-there" bare)"; code=$?
@@ -221,6 +235,20 @@ argv="$(cat "$repo/agent-argv" 2>/dev/null)"
 assert     "naming none opens on the brief itself" "do the thing" "$(printf '%s' "$prompt" | head -1)"
 assert     "and loads the project's settings"      "[--setting-sources] [project]" "$argv"
 assert_not "and nothing of the user's beside them" "[user,project]" "$argv"
+assert_not "and no system prompt rides along"      "[--append-system-prompt]" "$argv"
+assert_not "and no directory is added"             "[--add-dir]" "$argv"
+
+echo
+echo "case: a skill nothing resolves"
+# A name that matches no directory cannot reach the agent at all, and a step
+# dispatched without its skill runs blind - so the step is refused rather than
+# run, and the refusal names the skill it could not find.
+out="$(job "$stub" "test -f never-there" bare '' "$msg" flp:no-such-skill)"; code=$?
+[ "$code" -ne 0 ] || { echo "  FAIL exit 0 on a skill nothing resolves"; fails=$((fails+1)); }
+assert     "the refusal names the skill" "flp:no-such-skill" "$out"
+assert     "and the step exits 5" "status: 5" "$out"
+assert_not "and cwltool does not bury it" "Did not find output file" "$out"
+[ -f "$repo/agent-was-invoked" ] && { echo "  FAIL it dispatched anyway"; fails=$((fails+1)); }
 
 echo
 echo "case: a ZCode binary is dispatched with ZCode flags"
@@ -265,6 +293,22 @@ out="$(job "$stubz" "test -f never-there" bare)"; code=$?
 argv="$(cat "$repo/agent-argv" 2>/dev/null)"
 assert_not "--bare never reaches the ZCode binary" "[--bare]" "$argv"
 assert     "and the edit mode is still pinned"     "[--mode] [edit]" "$argv"
+
+echo
+echo "case: a skill under ZCode rides the brief"
+# ZCode has no --append-system-prompt, so the same skill text goes in front of
+# the brief instead: the skill reaches the agent either way, and every flag the
+# binary sees stays one it knows.
+out="$(job "$stubz" "test -f never-there" project '' "$msg" flp-agentic-worker '' a-pinned-model "$skills")"; code=$?
+[ "$code" -eq 0 ] || { echo "  FAIL exit $code under ZCode with a skill, wanted 0"; fails=$((fails+1)); }
+argv="$(cat "$repo/agent-argv" 2>/dev/null)"
+prompt="$(cat "$repo/agent-was-invoked" 2>/dev/null)"
+assert_not "no claude system-prompt flag reaches it" "[--append-system-prompt]" "$argv"
+assert_not "and no added directory either"           "[--add-dir]" "$argv"
+assert "the skill's text opens the brief" \
+  "The skill this step runs under is at $skills/flp-agentic-worker" "$(printf '%s' "$prompt" | head -1)"
+assert "its whole body rides with it" "WORKER-SKILL-MARKER" "$prompt"
+assert "and the brief survives under it" "do the thing" "$prompt"
 
 echo
 echo "case: a sandbox the dispatch pins"

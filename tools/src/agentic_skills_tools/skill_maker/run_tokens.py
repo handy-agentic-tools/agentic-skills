@@ -15,8 +15,12 @@ Usage lives under `message.usage` on every `assistant` row, under the names
 `output_tokens`. One API request writes several such rows, one per content
 block, all carrying the same input and cache figures and a growing output
 figure, so summing the rows multiplies the input side by the block count. The
-last row of a request carries the largest value of every field - checked across
-581 requests - so this counts one row per `requestId` and takes the last.
+last row of a request carries the largest value of every field, so this counts
+one row per `requestId` and takes the last.
+
+The author checked that claim by hand against 581 requests. That count is an
+unsourced working assumption. No shipped artifact reproduces it. The code does
+not depend on the count.
 """
 
 import json

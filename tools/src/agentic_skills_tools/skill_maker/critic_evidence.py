@@ -501,8 +501,10 @@ GATE_AGENTS = (
     "skill-selection-critic",
     "skill-duplication-critic",
 )
-"""Every agent type `workflows/review-gates.js` spawns, and must match the types it names.
+"""Every agent type `workflows/review-gates.js` spawns as a critic at a gate, and must match
+the types it names.
 
+The workflow also spawns `skill-review-runner`, which judges nothing, so it stays out.
 `skill-deep-critic` is gate 6, which the caller spawns itself, so its bundle - every
 part of the canon - would double the payload of a run that never reads it.
 """

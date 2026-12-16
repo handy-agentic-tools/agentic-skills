@@ -1,5 +1,5 @@
 """The `marshal` command: plan checking, ranking and running."""
-import runpy
+import importlib
 import sys
 from pathlib import Path
 
@@ -11,16 +11,15 @@ SCRIPTS = HERE / "scripts"
 EXAMPLES = HERE / "examples"
 
 SHELL = {
-    "validate-plan": "validate a plan with the standard and this skill's rules",
-    "run-plan": "run a plan with cwltool",
-    "plan-graph": "draw a plan as svg",
-    "install-runner": "install the pinned cwltool into a virtualenv of its own",
     "validate-examples": "validate the plans that ship with the package",
     "rank-plans": "rank plans by importance over scope (issue JSON on stdin)",
     "check-collisions": "find paths claimed by two in-flight plans",
     "scan-plans": "print an issue-shaped index of plans on disk",
 }
 PYTHON = {
+    "validate-plan": ("validate_plan", "validate a plan with the standard and this skill's rules"),
+    "run-plan": ("run_plan", "run a plan with cwltool"),
+    "plan-graph": ("plan_graph", "draw a plan as svg"),
     "check-plan": ("check_plan", "check a plan against the rules"),
     "plan-index": ("plan_index", "print one index row per plan"),
     "plan-mermaid": ("plan_mermaid", "write a mermaid index beside the plans"),
@@ -39,7 +38,7 @@ def pin():
 def tools():
     p = pin()
     return [
-        doctor.Tool("cwltool", p, f"pip install 'agentic-skills-tools[marshal]'  (or: marshal install-runner)", package="cwltool"),
+        doctor.Tool("cwltool", p, "pip install 'agentic-skills-tools[marshal]'", package="cwltool"),
         doctor.Tool("ruamel.yaml", "any", "pip install 'agentic-skills-tools[marshal]'", package="ruamel.yaml"),
         doctor.Tool("Graphviz dot", "any", "https://graphviz.org/download/  (apt install graphviz, brew install graphviz)", binary="dot", version_arg="-V"),
         doctor.Tool("git", "any", "https://git-scm.com/downloads", binary="git"),
@@ -95,12 +94,17 @@ def main(argv=None):
         return run_script(SCRIPTS / f"{cmd}.sh", rest, env())
     if cmd in PYTHON:
         mod = PYTHON[cmd][0]
-        sys.argv = [cmd] + rest
         try:
-            runpy.run_module(f"agentic_skills_tools.marshal.{mod}", run_name="__main__")
+            module = importlib.import_module(f"agentic_skills_tools.marshal.{mod}")
+            planlib = importlib.import_module("agentic_skills_tools.marshal.planlib")
+            code = planlib.run_exit(cmd, module.main, rest)
         except SystemExit as e:
-            return e.code if isinstance(e.code, int) or e.code is None else (print(e.code, file=sys.stderr) or 1)
-        return 0
+            # argparse exits 2 on bad usage and 0 on --help; a bare message exits 1.
+            if e.code is None or isinstance(e.code, int):
+                return e.code or 0
+            print(e.code, file=sys.stderr)
+            return 1
+        return code or 0
     print(f"marshal: unknown command {cmd}\n{usage()}", file=sys.stderr)
     return 2
 

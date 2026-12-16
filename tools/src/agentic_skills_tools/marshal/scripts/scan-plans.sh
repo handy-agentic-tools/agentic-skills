@@ -38,7 +38,7 @@ PY
   esac
 
   labels=""
-  if bash "$HERE/validate-plan.sh" "$p" >/dev/null 2>&1; then
+  if "$MARSHAL_PY" -m agentic_skills_tools.marshal.validate_plan "$p" >/dev/null 2>&1; then
     labels='{"name": "planned"}'
   else
     printf '%s: %s does not pass the rules, so it is not marked planned\n' "$me" "$p" >&2

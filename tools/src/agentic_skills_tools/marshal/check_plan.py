@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Checks a plan against this skill's rules, which CWL validity says nothing about.
 
 `cwltool --validate` answers whether the standard accepts the document. This
@@ -9,19 +8,16 @@ whether the step order is written down rather than left to a reader.
 Every complaint is a `NOT READ` line naming the file, the step and what is
 owed, so the list is the rewrite rather than a report about it.
 """
+import argparse
 import os
 import re
 import sys
 
-# ruamel.yaml comes with the [marshal] extra; one parser answers what a plan says.
-# and every bundled script calls this through that. A second parser here would
-# be a second answer to what a plan says.
-try:
-    from ruamel.yaml import YAML
-except ImportError:
-    sys.exit("check-plan.py: ruamel.yaml is missing - pip install agentic-skills-tools[marshal]")
+from agentic_skills_tools.marshal import planlib
 
-_yaml = YAML(typ="safe")
+# The one YAML parser and the one missing-ruamel wording are planlib's: a
+# second answer here to what a plan says would drift from the first.
+_yaml = planlib.safe_yaml
 
 
 def load(path):
@@ -35,14 +31,22 @@ P = "plan:"
 
 # The working ceiling is the project's to set, because a repository whose plans
 # legitimately run longer must be able to raise it without editing this skill.
-# The default is the figure SKILL.md names, and the two must match.
-_ceiling = os.environ.get("PLAN_MAX_CHARS")
-if _ceiling is None:
-    BAND_MAX = 3000
-elif _ceiling.isdigit():
-    BAND_MAX = int(_ceiling)
-else:
-    sys.exit("check-plan.py: PLAN_MAX_CHARS is %r, wanted an integer like 3000" % _ceiling)
+# The default is the figure SKILL.md names, and the two must match. The switch
+# exists in both forms - --max-chars on the command line, PLAN_MAX_CHARS in the
+# environment - and the command line wins.
+BAND_MAX = 3000
+
+
+def resolve_ceiling(cli=None):
+    """The working ceiling, from the switch that named it."""
+    given, source = cli, "--max-chars"
+    if given is None:
+        given, source = os.environ.get("PLAN_MAX_CHARS"), "PLAN_MAX_CHARS"
+    if given is None:
+        return BAND_MAX
+    if not given.isdigit():
+        sys.exit("check-plan: %s is %r, wanted an integer like 3000" % (source, given))
+    return int(given)
 
 
 def field(obj, name):
@@ -159,7 +163,7 @@ def check(path, out):
             # Whitespace is prose and angle brackets are a pasted skeleton. A
             # bare word is not tested for: VERSION, LICENSE and Makefile are all
             # real paths with neither a slash nor an extension.
-            # This predicate is copied in plan-index.py and must match it.
+            # This predicate is copied in plan-index and must match it.
             if not isinstance(p, str) or not p.strip() or re.search(r"\s", p) \
                or re.search(r"<[^>]*>", p):
                 bad("", "plan:paths carries %r, which is not a bare repo path" % (p,))
@@ -213,7 +217,18 @@ def check(path, out):
         # rather than a read, which is the wrong end to find it at.
         run = step.get("run")
         if isinstance(run, str):
-            if tool:
+            # A plan stays portable and carries no paths: an absolute `run:`
+            # bakes one machine's filesystem into the document. The runner
+            # passes such a value through unchanged, but this gate is what
+            # decides what a plan may contain, and it refuses it.
+            if os.path.isabs(run):
+                bad(name, "names %s by an absolute path, and a plan stays portable:"
+                          " name the tool by its bare name, %s, or the sub-plan as"
+                          " a file beside this plan"
+                    % (run, run.rsplit("/", 1)[-1]))
+            elif tool:
+                # A relative path is refused because the runner supplies the
+                # tools; the bare name is what resolves from --tools-dir.
                 if "/" in run:
                     bad(name, "names %s, and the runner supplies the tools: name it "
                               "by its bare name, %s" % (run, run.rsplit("/", 1)[-1]))
@@ -378,10 +393,22 @@ def check(path, out):
 
 
 def main(argv):
-    if not argv:
-        sys.exit("check-plan.py: name at least one plan file")
+    parser = argparse.ArgumentParser(
+        prog="marshal check-plan",
+        description="Checks a plan against this skill's rules, which CWL validity"
+                    " says nothing about. Exit codes: 0 ok, 1 refusal, 2 usage.")
+    parser.add_argument("plans", nargs="+", metavar="plan.cwl",
+                        help="the plan files to check")
+    parser.add_argument("--max-chars", metavar="N", default=None,
+                        help="working ceiling for a plan's size"
+                             " (env: PLAN_MAX_CHARS; default: 3000)")
+    args = parser.parse_args(argv)
+
+    global BAND_MAX
+    BAND_MAX = resolve_ceiling(args.max_chars)
+
     out = []
-    for path in argv:
+    for path in args.plans:
         check(path, out)
     for line in out:
         print(line)

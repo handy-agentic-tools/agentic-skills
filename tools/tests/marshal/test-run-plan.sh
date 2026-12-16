@@ -1,12 +1,16 @@
 #!/usr/bin/env bash
-# Gates run-plan.sh: what it refuses to start, and what a halt and a resume
+# Gates marshal run-plan: what it refuses to start, and what a halt and a resume
 # leave behind. The plan it runs is real and so is the repository, because the
 # whole claim being tested is that a run ends in a commit nobody reported.
 eval "$(marshal paths)"
 . "$MARSHAL_LIB_DIR/assert-lib.sh"
 . "$MARSHAL_LIB_DIR/plan-lib.sh"
 find_cwltool test-run-plan.sh || exit 2
-RUN="$(command -v marshal) run-plan"  # absolute: cases below replace PATH
+MARSHAL="$(command -v marshal)"   # absolute: cases below replace PATH
+MARSHAL_DIR="$(cd "$MARSHAL_SCRIPTS/.." && pwd)"
+RUN="$MARSHAL run-plan"
+TOOLS="$MARSHAL_DIR/tools"
+TOOLS_P="$(cd -P "$TOOLS" && pwd -P)"
 
 repo="$TMP/repo"
 mkdir -p "$repo/plans"
@@ -24,6 +28,7 @@ cwlVersion: v1.2
 class: Workflow
 $namespaces:
   plan: https://x/plan#
+# one plan, three steps, one verdict a person owes
 label: Write one file, assert its exact contents, then wait on a person.
 plan:issue: 1
 plan:importance: 4
@@ -79,6 +84,64 @@ CWL
 
 run_dir="$TMP/run"
 
+# The cases below that reach the work commit in a repository, so each one gets a
+# fresh clone, and the seeded repository stays as the later cases expect it.
+fresh() { # fresh <name>
+  git clone -q "$repo" "$TMP/$1"; mkdir -p "$TMP/$1/plans"
+  cp "$repo/plans/1-demo.cwl" "$TMP/$1/plans/"
+}
+
+echo "case: a bare tool name with no tools dir named"
+# --tools-dir / PLAN_TOOLS_DIR default to the package's own tools/, so a plan
+# that names its tools bare runs with nothing named. No repository holds a copy.
+[ -e "$repo/tools" ] && { echo "  FAIL the fixture repository holds a tools/"; fails=$((fails+1)); }
+fresh c1
+out="$(cd "$TMP/c1" && env -u PLAN_TOOLS_DIR PLAN_RUN_DIR="$TMP/rdflt" $RUN plans/1-demo.cwl 2>&1)"; code=$?
+[ "$code" -ne 0 ] || { echo "  FAIL exit 0, wanted the halt a person owes"; fails=$((fails+1)); }
+assert     "the package's own tools run the plan"   "open made.txt" "$out"
+assert_not "and the refusal about a tools dir is gone" "--tools-dir" "$out"
+assert_not "and no AGENTS.md is asked for"          "AGENTS.md" "$out"
+assert "the resolved copy points into the package"  "$MARSHAL_DIR/tools/plan-shell.cwl" "$(cat "$TMP"/rdflt/resolved/1-demo.cwl 2>/dev/null)"
+
+echo
+echo "case: a tools dir the command line or the environment names"
+empty="$TMP/no-tools"; mkdir -p "$empty"
+out="$(cd "$repo" && env -u PLAN_TOOLS_DIR PLAN_RUN_DIR="$TMP/rt1" $RUN --tools-dir "$empty" plans/1-demo.cwl 2>&1)"; code=$?
+[ "$code" -eq 1 ] || { echo "  FAIL exit $code on a tools dir holding nothing, wanted 1"; fails=$((fails+1)); }
+assert     "a tools dir without the file is refused" "plan-shell.cwl" "$out"
+assert     "and the dir it looked in is named"       "$empty" "$out"
+assert_not "and nothing was dispatched"              "completed success" "$out"
+out="$(cd "$repo" && PLAN_TOOLS_DIR="$empty" PLAN_RUN_DIR="$TMP/rt2" $RUN plans/1-demo.cwl 2>&1)"; code=$?
+[ "$code" -eq 1 ] || { echo "  FAIL exit $code with PLAN_TOOLS_DIR on an empty dir, wanted 1"; fails=$((fails+1)); }
+assert     "the environment form is read too"        "$empty" "$out"
+fresh c3
+out="$(cd "$TMP/c3" && PLAN_TOOLS_DIR="$empty" PLAN_RUN_DIR="$TMP/rt3" $RUN --tools-dir "$TOOLS" plans/1-demo.cwl 2>&1)"; code=$?
+assert     "the command line wins over the environment" "open made.txt" "$out"
+fresh c4
+out="$(cd "$TMP/c4" && PLAN_TOOLS_DIR="$TOOLS" PLAN_RUN_DIR="$TMP/rt4" $RUN plans/1-demo.cwl 2>&1)"; code=$?
+assert     "a good PLAN_TOOLS_DIR runs the plan"     "open made.txt" "$out"
+
+echo
+echo "case: the run dir the command line or the environment names"
+fresh c5
+out="$(cd "$TMP/c5" && PLAN_RUN_DIR="$TMP/rd-env" $RUN --run-dir "$TMP/rd-cli" plans/1-demo.cwl 2>&1)"
+[ -f "$TMP/rd-cli/base" ] || { echo "  FAIL --run-dir wrote no record"; fails=$((fails+1)); }
+[ -e "$TMP/rd-env" ] && { echo "  FAIL the environment beat the command line"; fails=$((fails+1)); }
+assert     "the run record sits in --run-dir"        "$TMP/rd-cli" "$out"
+
+echo
+echo "case: every switch answers --help"
+out="$($RUN --help 2>&1)"; code=$?
+[ "$code" -eq 0 ] || { echo "  FAIL --help exited $code, wanted 0"; fails=$((fails+1)); }
+for w in --tools-dir PLAN_TOOLS_DIR --run-dir PLAN_RUN_DIR --cwltool CWLTOOL --claude PLAN_CLAUDE; do
+  assert "--help names $w" "$w" "$out"
+done
+out="$($RUN 2>&1)"; code=$?
+[ "$code" -eq 2 ] || { echo "  FAIL no plan exited $code, wanted 2"; fails=$((fails+1)); }
+out="$($RUN "$TMP/no-such-plan.cwl" 2>&1)"; code=$?
+[ "$code" -eq 2 ] || { echo "  FAIL an unreadable plan exited $code, wanted 2"; fails=$((fails+1)); }
+
+echo
 echo "case: what it refuses to start"
 printf 'cwlVersion: v1.2\nclass: Workflow\nlabel: x\nsteps: {}\noutputs: {}\n' > "$repo/plans/9-bad.cwl"
 out="$(cd "$repo" && PLAN_RUN_DIR="$run_dir" $RUN plans/9-bad.cwl 2>&1)"; code=$?
@@ -96,8 +159,9 @@ git -C "$repo" checkout -q -- seed.txt
 echo
 echo "case: a run that reaches a check a person owes"
 # The repository holds no tools/ at all, and every step names its tool bare:
-# what a bare name resolves to is the skill's own file, put beside the plan in
-# the stage the runner builds. Nothing in this repository is a copy of one.
+# what a bare name resolves to comes from the package's own tools/ directory,
+# the default of --tools-dir. Nothing
+# in this repository is a copy of one.
 [ -e "$repo/tools" ] && { echo "  FAIL the fixture repository holds a tools/"; fails=$((fails+1)); }
 before="$(git -C "$repo" rev-list --count HEAD)"
 out="$(cd "$repo" && PLAN_RUN_DIR="$run_dir" $RUN plans/1-demo.cwl 2>&1)"; code=$?
@@ -107,6 +171,18 @@ assert "and says how to answer it"        "--looked pass" "$out"
 after="$(git -C "$repo" rev-list --count HEAD)"
 [ "$after" -eq $((before + 1)) ] || { echo "  FAIL $before -> $after commits, wanted one more"; fails=$((fails+1)); }
 [ -f "$repo/made.txt" ] || { echo "  FAIL made.txt was not written"; fails=$((fails+1)); }
+
+# The plan the runner hands cwltool is a resolved copy under the run dir: every
+# bare name rewritten to an absolute path, comments intact, nothing staged as
+# a symlink and no tool copied into the repository.
+resolved="$run_dir/resolved/1-demo.cwl"
+[ -f "$resolved" ] && echo "  ok   the resolved copy sits under the run dir" \
+  || { echo "  FAIL no resolved copy under the run dir"; fails=$((fails+1)); }
+assert "the resolved copy keeps the plan's comments" "# one plan, three steps" "$(cat "$resolved" 2>/dev/null)"
+assert "the bare tool name is resolved absolutely"   "$TOOLS_P/plan-shell.cwl" "$(cat "$resolved" 2>/dev/null)"
+links="$(find "$run_dir" -type l -name '*.cwl' 2>/dev/null)"
+[ -z "$links" ] && echo "  ok   no tool was staged as a symlink" \
+  || { echo "  FAIL symlinked cwl under the run dir: $links"; fails=$((fails+1)); }
 
 echo
 echo "case: the same command once the person has answered"
@@ -121,23 +197,26 @@ echo
 echo "case: the plan file moved under a run that had started"
 # A feature branch carries the plan it was cut with, so an edit landing later
 # leaves two plans for one issue. The run answers to the one it started with.
+# The run dir is named by --run-dir here, against a PLAN_RUN_DIR pointing
+# somewhere else, because the command line wins.
 cp "$repo/plans/1-demo.cwl" "$repo/plans/2-pinned.cwl"
 pin_dir="$TMP/pinned"
-out="$(cd "$repo" && PLAN_RUN_DIR="$pin_dir" $RUN plans/2-pinned.cwl --looked pass 2>&1)"; code=$?
+out="$(cd "$repo" && PLAN_RUN_DIR="$TMP/wrongpin" $RUN plans/2-pinned.cwl --run-dir "$pin_dir" --looked pass 2>&1)"; code=$?
 [ "$code" -eq 0 ] || { echo "  FAIL exit $code on the first run, wanted 0"; fails=$((fails+1)); }
 printf '\n# a step the planning lane added after the work started\n' >> "$repo/plans/2-pinned.cwl"
-out="$(cd "$repo" && PLAN_RUN_DIR="$pin_dir" $RUN plans/2-pinned.cwl --looked pass 2>&1)"; code=$?
+out="$(cd "$repo" && PLAN_RUN_DIR="$TMP/wrongpin" $RUN plans/2-pinned.cwl --run-dir "$pin_dir" --looked pass 2>&1)"; code=$?
 [ "$code" -eq 1 ] || { echo "  FAIL exit $code on the edited plan, wanted 1"; fails=$((fails+1)); }
 assert "it says the plan moved"       "the plan has changed" "$out"
-assert "and names how to take the new one" "$pin_dir/plans-2-pinned" "$out"
-rm -rf "$pin_dir/plans-2-pinned"
-out="$(cd "$repo" && PLAN_RUN_DIR="$pin_dir" $RUN plans/2-pinned.cwl --looked pass 2>&1)"; code=$?
+assert "and names the run dir the command line picked" "$pin_dir" "$out"
+assert_not "not the one the environment named" "$TMP/wrongpin" "$out"
+rm -rf "$pin_dir"
+out="$(cd "$repo" && PLAN_RUN_DIR="$TMP/wrongpin" $RUN plans/2-pinned.cwl --run-dir "$pin_dir" --looked pass 2>&1)"; code=$?
 [ "$code" -eq 0 ] || { echo "  FAIL exit $code after starting over, wanted 0"; fails=$((fails+1)); }
 rm -f "$repo/plans/2-pinned.cwl"
 
 echo
 echo "case: the tree moved off the commit the run started from"
-git -C "$repo" reset -q --hard "$(cat "$run_dir/plans-1-demo/base")"
+git -C "$repo" reset -q --hard "$(cat "$run_dir/base")"
 git -C "$repo" commit -q --amend -m reseeded
 out="$(cd "$repo" && PLAN_RUN_DIR="$run_dir" $RUN plans/1-demo.cwl --looked pass 2>&1)"; code=$?
 [ "$code" -eq 1 ] || { echo "  FAIL exit $code, wanted 1"; fails=$((fails+1)); }
@@ -153,7 +232,7 @@ old="$TMP/oldcopy"
 mkdir -p "$old/plans" "$old/tools"
 git -C "$old" init -q
 cp "$repo/plan.conf" "$old/plan.conf"
-cp "$HERE/../tools/plan-shell.cwl" "$old/tools/plan-shell.cwl"
+cp "$TOOLS/plan-shell.cwl" "$old/tools/plan-shell.cwl"
 printf 'seed\n' > "$old/seed.txt"
 git -C "$old" add -A
 git -C "$old" -c user.name=S -c user.email=s@example.com -c commit.gpgsign=false commit -qm 'seed, with the old tool copy'
@@ -188,12 +267,12 @@ assert_not "an untracked file is not the copy the run refuses over" "git rm" "$o
 
 echo
 echo "case: an agent step gets the binary only if the plan declares it"
-# run-plan.sh forwards --claude and --home for inputs the plan declares, so the
+# run-plan forwards --claude and --home for inputs the plan declares, so the
 # two lines plan-file.md tells an author to write are what make the step run.
 stub="$TMP/stub-claude"
 printf '#!/usr/bin/env bash\nprintf %%s "${USER:-unset}" > "$PWD/agent-ran"\nexit 0\n' > "$stub"
 chmod +x "$stub"
-agent_plan="$HERE/../examples/agent-step/plans/4-translate.cwl"
+agent_plan="$MARSHAL_DIR/examples/agent-step/plans/4-translate.cwl"
 
 # The example's verdict records its FAIL findings beside the plan, and the
 # runner refuses a repository that would commit them - so the fixture ignores
@@ -208,8 +287,8 @@ git -C "$repo" commit -qm 'ignore the findings file the example verdict records'
 cp "$agent_plan" "$repo/plans/4-agent.cwl"
 # The plan's brief and criterion live in files beside it, and the run reads
 # them from the plan's own directory.
-cp "$HERE/../examples/agent-step/plans/write-brief.md" "$repo/plans/"
-cp "$HERE/../examples/agent-step/plans/reads-criterion.md" "$repo/plans/"
+cp "$MARSHAL_DIR/examples/agent-step/plans/write-brief.md" "$repo/plans/"
+cp "$MARSHAL_DIR/examples/agent-step/plans/reads-criterion.md" "$repo/plans/"
 rm -f "$repo/agent-ran"
 out="$(cd "$repo" && PLAN_CLAUDE="$stub" PLAN_RUN_DIR="$TMP/r4" $RUN plans/4-agent.cwl 2>&1)"
 assert "the shipped example's agent step runs" "[step write] completed success" "$out"
@@ -515,7 +594,7 @@ out="$(cd "$feed" && PLAN_CLAUDE="$wstub" PLAN_RUN_DIR="$TMP/rf" $RUN plans/8-fe
 assert "a findings file nothing ignores is refused" ".gitignore" "$out"
 assert "and the refusal names it" "plans/reads-findings.md" "$out"
 
-printf '.plan-run/\nplans/reads-findings.md\n' > "$feed/.gitignore"
+printf '*.plan-run/\nplans/reads-findings.md\n' > "$feed/.gitignore"
 git -C "$feed" add .gitignore
 git -C "$feed" commit -qm 'ignore the run record and the findings file'
 
@@ -551,17 +630,27 @@ cp "$repo/plans/1-demo.cwl" "$unborn/plans/"
 out="$(cd "$unborn" && PLAN_RUN_DIR="$TMP/r3" $RUN plans/1-demo.cwl 2>&1)"; code=$?
 [ "$code" -eq 1 ] || { echo "  FAIL exit $code, wanted 1"; fails=$((fails+1)); }
 assert "it says there is no commit to start from" "no commit" "$out"
-assert_not "and records no base" "HEAD" "$(cat "$TMP/r3/plans-1-demo/base" 2>/dev/null)"
+assert_not "and records no base" "HEAD" "$(cat "$TMP/r3/base" 2>/dev/null)"
 
 echo
 echo "case: no runner on the machine"
-# The installed virtualenv is a discovery location now, so the case points every
-# location at a place nothing sits: CWLTOOL, PATH, PLAN_VENV and XDG_DATA_HOME.
-norunner="$TMP/norunner"
-out="$(cd "$repo" && CWLTOOL=/nonexistent PATH=/usr/bin:/bin PLAN_VENV=/nonexistent XDG_DATA_HOME="$norunner" PLAN_RUN_DIR="$TMP/r2" $RUN plans/1-demo.cwl 2>&1)"; code=$?
+out="$(cd "$repo" && env -u CWLTOOL PATH=/usr/bin:/bin "$MARSHAL" run-plan --run-dir "$TMP/r2" plans/1-demo.cwl 2>&1)"; code=$?
 [ "$code" -eq 2 ] || { echo "  FAIL exit $code, wanted 2"; fails=$((fails+1)); }
-assert "it names what to install" "install-runner" "$out"
+assert "it names what is missing" "no cwltool" "$out"
+assert "and the install that supplies it" "agentic-skills-tools[marshal]" "$out"
+assert_not "and no installer of its own is named" "install-runner" "$out"
+out="$(cd "$repo" && CWLTOOL=/nonexistent/cwltool PATH=/usr/bin:/bin "$MARSHAL" run-plan --cwltool /nonexistent/cwltool --run-dir "$TMP/r2" plans/1-demo.cwl 2>&1)"; code=$?
+[ "$code" -eq 2 ] || { echo "  FAIL exit $code on a --cwltool naming nothing, wanted 2"; fails=$((fails+1)); }
 
+echo
+echo "case: the environment has no ruamel.yaml"
+# -S skips site, so site-packages - where the environment holds ruamel.yaml -
+# is out of reach. Only the package itself is put back on the path.
+onlypkg="$TMP/onlypkg"; mkdir -p "$onlypkg"; ln -s "$MARSHAL_DIR/.." "$onlypkg/agentic_skills_tools"
+out="$(cd "$repo" && PYTHONPATH="$onlypkg" python3 -S -m agentic_skills_tools.marshal.run_plan plans/1-demo.cwl 2>&1)"; code=$?
+[ "$code" -eq 1 ] || { echo "  FAIL exit $code without ruamel.yaml, wanted 1"; fails=$((fails+1)); }
+assert "one clean line names the install" "agentic-skills-tools[marshal]" "$out"
+assert_not "and no traceback is shown" "Traceback" "$out"
 
 echo
 echo "case: what the closing block reports"
@@ -644,7 +733,7 @@ steps:
 outputs:
   done: {type: File, outputSource: omega/log}
 CWL
-out="$(cd "$blk" && PLAN_RUN_DIR="$TMP/r4" $RUN plans/3-block.cwl 2>&1)"; code=$?
+out="$(cd "$blk" && PLAN_RUN_DIR="$TMP/rblk" $RUN plans/3-block.cwl 2>&1)"; code=$?
 [ "$code" -eq 0 ] || { echo "  FAIL exit $code, wanted 0"; fails=$((fails+1)); }
 block="$(printf '%s\n' "$out" | sed -n '/steps and the commit each left:/,$p')"
 a_sha="$(git -C "$blk" log --format=%H --grep='add alpha.txt' -1)"
@@ -660,15 +749,27 @@ rows="$(printf '%s\n' "$block" | grep -c '^  ')"
 
 
 echo
-echo "case: what keys a run"
+echo "case: what keys the default run dir"
 # plan.cwl is a legal name once a plan lives in its unit's own folder, so the
-# basename is no longer what tells two runs apart.
-a="$TMP/keys/one/plan.cwl"; b="$TMP/keys/two/plan.cwl"
-mkdir -p "$TMP/keys/one" "$TMP/keys/two"
-: > "$a"; : > "$b"
-ka="$(run_key "$TMP/keys" "$a")"; kb="$(run_key "$TMP/keys" "$b")"
-[ -n "$ka" ] || { echo "  FAIL run_key produced nothing"; fails=$((fails+1)); }
-[ "$ka" != "$kb" ] || { echo "  FAIL both plan.cwl files key on $ka"; fails=$((fails+1)); }
+# basename of the plan is no longer what tells two runs apart: the default run
+# dir is <plan-dir>/<stem>.plan-run/, wherever the plan sits.
+krepo="$TMP/keys"
+mkdir -p "$krepo/plans/one" "$krepo/plans/two"
+git -C "$krepo" init -q
+git -C "$krepo" config user.email t@example.com
+git -C "$krepo" config user.name Test
+git -C "$krepo" config commit.gpgsign false
+cp "$repo/plan.conf" "$krepo/plan.conf"
+printf 'seed\n' > "$krepo/seed.txt"
+git -C "$krepo" add seed.txt plan.conf
+git -C "$krepo" commit -qm seed
+cp "$repo/plans/1-demo.cwl" "$krepo/plans/one/plan.cwl"
+cp "$repo/plans/1-demo.cwl" "$krepo/plans/two/plan.cwl"
+out="$(cd "$krepo" && env -u PLAN_RUN_DIR $RUN plans/one/plan.cwl 2>&1)"
+assert "the default run dir keys on the plan's own stem" "plans/one/plan.plan-run" "$out"
+assert_not "and only on that stem" "plans/two" "$out"
+out="$(cd "$krepo" && env -u PLAN_RUN_DIR $RUN plans/two/plan.cwl 2>&1)"
+assert "the twin plan keys its own dir" "plans/two/plan.plan-run" "$out"
 
 echo
 echo "case: the identity a run's commits carry"
@@ -765,20 +866,20 @@ sig="$(git -C "$idr" log -1 --format=%G? "$(git -C "$idr" log --format=%H --grep
 
 echo
 echo "case: a run whose record would land in the repository"
-# run-plan.sh writes .plan-run/ into the repository before dispatching anything,
-# and a step's `git add -A` sweeps whatever sits there untracked. Every other
-# fixture puts PLAN_RUN_DIR outside the repository, which is why this survived.
+# The default run dir sits beside the plan, and a step's `git add -A` sweeps
+# whatever sits there untracked. An agent step, because `git add -A` is what
+# sweeps the record in and only the agent tool runs one: it commits for an
+# agent that may not run git itself.
 dfl="$TMP/default"
 mkdir -p "$dfl/plans"
 git -C "$dfl" init -q
 cp "$repo/plan.conf" "$dfl/plan.conf"
 printf 'seed\n' > "$dfl/seed.txt"
-git -C "$dfl" add seed.txt plan.conf
+printf 'plans/reads-findings.md\n' > "$dfl/.gitignore"
+git -C "$dfl" add seed.txt plan.conf .gitignore
 git -C "$dfl" -c user.name=Seed -c user.email=seed@example.com -c commit.gpgsign=false commit -qm seed
-# An agent step, because `git add -A` is what sweeps the record in and only the
-# agent tool runs one: it commits for an agent that may not run git itself.
-cp "$HERE/../examples/agent-step/plans/4-translate.cwl" "$dfl/plans/4-agent.cwl"
-cp "$HERE/../examples/agent-step/plans/"*.md "$dfl/plans/"
+cp "$MARSHAL_DIR/examples/agent-step/plans/4-translate.cwl" "$dfl/plans/4-agent.cwl"
+cp "$MARSHAL_DIR/examples/agent-step/plans/"*.md "$dfl/plans/"
 pstub="$TMP/stub-pozdrav"
 cat > "$pstub" <<'STUB'
 #!/usr/bin/env bash
@@ -789,16 +890,19 @@ exit 0
 STUB
 chmod +x "$pstub"
 
-out="$(cd "$dfl" && PLAN_CLAUDE="$pstub" $RUN plans/4-agent.cwl --read_it pass 2>&1)"; code=$?
+out="$(cd "$dfl" && env -u PLAN_RUN_DIR PLAN_CLAUDE="$pstub" $RUN plans/4-agent.cwl --read_it pass 2>&1)"; code=$?
 [ "$code" -eq 1 ] || { echo "  FAIL exit $code with the record untracked, wanted 1"; fails=$((fails+1)); }
 assert "a repository that does not ignore the record is refused" ".gitignore" "$out"
-[ -d "$dfl/.plan-run" ] && { echo "  FAIL it made the directory it refused over"; fails=$((fails+1)); }
+assert "and the refusal names the default run dir" "plans/4-agent.plan-run" "$out"
+[ -d "$dfl/plans/4-agent.plan-run" ] && { echo "  FAIL it made the directory it refused over"; fails=$((fails+1)); }
 
-printf '.plan-run/\nplans/reads-findings.md\n' > "$dfl/.gitignore"
+printf '*.plan-run/\nplans/reads-findings.md\n' > "$dfl/.gitignore"
 git -C "$dfl" add .gitignore
 git -C "$dfl" -c user.name=Seed -c user.email=seed@example.com -c commit.gpgsign=false commit -qm 'ignore the run record'
-out="$(cd "$dfl" && PLAN_CLAUDE="$pstub" $RUN plans/4-agent.cwl --read_it pass 2>&1)"; code=$?
+out="$(cd "$dfl" && env -u PLAN_RUN_DIR PLAN_CLAUDE="$pstub" $RUN plans/4-agent.cwl --read_it pass 2>&1)"; code=$?
 [ "$code" -eq 0 ] || { echo "  FAIL exit $code once the record is ignored, wanted 0"; fails=$((fails+1)); }
+[ -d "$dfl/plans/4-agent.plan-run" ] && echo "  ok   the record sits beside the plan" \
+  || { echo "  FAIL the default run dir was not used"; fails=$((fails+1)); }
 held="$(git -C "$dfl" show --stat --format= HEAD)"
 assert_not "and the step's commit holds none of the record" ".plan-run" "$held"
 assert     "only the work it was for"                       "bin/pozdrav" "$held"
@@ -810,19 +914,19 @@ echo "case: a repository that already committed its record"
 # already tracked, so the remedy the refusal above names would send that reader
 # in a circle: the record keeps landing in every commit until it is untracked.
 trk="$TMP/tracked"
-mkdir -p "$trk/plans" "$trk/.plan-run/plans-1-demo"
+mkdir -p "$trk/plans" "$trk/plans/1-demo.plan-run"
 git -C "$trk" init -q
 cp "$repo/plan.conf" "$trk/plan.conf"
-printf 'stale\n' > "$trk/.plan-run/plans-1-demo/log"
+printf 'stale\n' > "$trk/plans/1-demo.plan-run/log"
 printf 'seed\n' > "$trk/seed.txt"
 git -C "$trk" add -A
 git -C "$trk" -c user.name=Seed -c user.email=seed@example.com -c commit.gpgsign=false commit -qm 'seed, with the record swept in'
-printf '.plan-run/\n' > "$trk/.gitignore"
+printf '*.plan-run/\n' > "$trk/.gitignore"
 git -C "$trk" add .gitignore
 git -C "$trk" -c user.name=Seed -c user.email=seed@example.com -c commit.gpgsign=false commit -qm 'ignore it afterwards'
 cp "$repo/plans/1-demo.cwl" "$trk/plans/"
 
-out="$(cd "$trk" && $RUN plans/1-demo.cwl --looked pass 2>&1)"; code=$?
+out="$(cd "$trk" && env -u PLAN_RUN_DIR $RUN plans/1-demo.cwl --looked pass 2>&1)"; code=$?
 [ "$code" -eq 1 ] || { echo "  FAIL exit $code with the record tracked, wanted 1"; fails=$((fails+1)); }
 assert "the refusal names untracking, not the ignore line" "git rm -r --cached" "$out"
 
@@ -971,10 +1075,10 @@ out="$(cd "$mal" && PLAN_RUN_DIR="$TMP/rmal2" $RUN plans/1-demo.cwl --looked pas
 echo
 echo "case: a plan whose step runs another plan beside it"
 # A `run:` naming anything but the three tools is a sub-plan, and a sub-plan is
-# a file beside the plan that names it. The stage the runner hands cwltool is
-# the plan's new directory, so it carries the plans beside the authored one as
-# well as the tools - a stage holding only the tools resolves 1-base.cwl to
-# nothing and the run never reaches the work.
+# a file beside the plan that names it. The resolved copy the runner hands
+# cwltool carries the plans beside the authored one as well as the tools: the
+# sub-plan's own bare names are resolved too, so a resolution holding only the
+# top plan's names would never reach the work.
 pop="$TMP/pop"
 mkdir -p "$pop/plans"
 git -C "$pop" init -q
@@ -1079,7 +1183,7 @@ outputs:
 CWL
 out="$(cd "$pop" && PLAN_RUN_DIR="$TMP/rpop" $RUN plans/2-notes.cwl 2>&1)"; code=$?
 [ "$code" -eq 0 ] || { echo "  FAIL exit $code on a plan of plans, wanted 0"; fails=$((fails+1)); }
-# The sub-plan's own step is the one whose work says the stage resolved it.
+# The sub-plan's own step is the one whose work says the resolution carried it.
 [ -f "$pop/VERSION" ] || { echo "  FAIL the step inside the sub-plan never ran"; fails=$((fails+1)); }
 [ -f "$pop/CHANGELOG.md" ] || { echo "  FAIL the step waiting on the sub-plan never ran"; fails=$((fails+1)); }
 assert "the sub-plan's commit is the run's" "add VERSION" "$(git -C "$pop" log --format=%s)"

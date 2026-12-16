@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
-# Gates plan-mermaid.py: the mermaid index it writes lands beside the plans it
+# Gates marshal plan-mermaid: the mermaid index it writes lands beside the plans it
 # reads, one fenced flowchart per plan ordered by issue number, with the after
 # edges drawn and the step labels sanitised for a mermaid string.
 eval "$(marshal paths)"
 . "$MARSHAL_LIB_DIR/assert-lib.sh"
 . "$MARSHAL_LIB_DIR/plan-lib.sh"
 find_cwltool test-plan-mermaid.sh || exit 2
+MARSHAL="$(command -v marshal)"   # absolute: cases below replace PATH
+MARSHAL_DIR="$(cd "$MARSHAL_SCRIPTS/.." && pwd)"
+MERMAID="$MARSHAL plan-mermaid"
 
 repo="$TMP/repo"
 mkdir -p "$repo/plans"
@@ -105,14 +108,14 @@ outputs:
   done: {type: File, outputSource: ten/log}
 CWL
 
-out="$(cd "$repo" && marshal plan-mermaid plans)" \
-  || { echo "FAIL: plan-mermaid.py exited non-zero"; exit 1; }
+out="$(cd "$repo" && $MERMAID plans)" \
+  || { echo "FAIL: plan-mermaid exited non-zero"; exit 1; }
 readme="$repo/plans/README.md"
 [ -f "$readme" ] && echo "  ok   $readme exists" || { echo "  FAIL: no $readme"; fails=$((fails+1)); }
 
 readme_text="$(cat "$readme" 2>/dev/null)"
 assert "reports what it wrote" "plans/README.md written from 3 plan(s)" "$out"
-assert "names the tool that generated it" 'plan-mermaid.py' "$readme_text"
+assert "names the tool that generated it" 'plan-mermaid' "$readme_text"
 assert "opens with one heading" "# Plans" "$readme_text"
 assert "one section per plan, by issue number" "## #1: Write one file" "$readme_text"
 assert "second plan follows the first" "## #2: Write two" "$readme_text"
@@ -136,14 +139,22 @@ assert "no directory is created beside the plans" "plans" \
   "$(ls -F "$repo/plans" | grep '/$' || echo plans)"
 
 before="$(cat "$readme")"
-out2="$(cd "$repo" && marshal plan-mermaid plans)" \
+out2="$(cd "$repo" && $MERMAID plans)" \
   || { echo "FAIL: rerun exited non-zero"; exit 1; }
 assert "rerun writes the same file" "$before" "$(cat "$readme")"
 
 empty="$TMP/empty"
 mkdir -p "$empty"
-(cd "$empty" && marshal plan-mermaid plans) 2>"$TMP/err"; code=$?
+(cd "$empty" && $MERMAID plans) 2>"$TMP/err"; code=$?
 [ "$code" -ne 0 ] || { echo "  FAIL: empty plans dir exited 0"; fails=$((fails+1)); }
 assert "empty plans dir refuses" 'no plans found' "$(cat "$TMP/err")"
+
+echo
+echo "case: its command line"
+out="$($MERMAID --help 2>&1)"; code=$?
+[ "$code" -eq 0 ] || { echo "  FAIL --help exited $code, wanted 0"; fails=$((fails+1)); }
+assert "names the directory it reads" "plans" "$out"
+out="$(cd "$TMP" && $MERMAID --help 2>&1)"; code=$?
+[ "$code" -eq 0 ] || { echo "  FAIL --help outside any plans exited $code, wanted 0"; fails=$((fails+1)); }
 
 done_ test-plan-mermaid.sh

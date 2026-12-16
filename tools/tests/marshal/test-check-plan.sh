@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
-# Gates check-plan.py and validate-plan.sh: what a plan owes beyond being CWL.
+# Gates marshal check-plan and validate-plan: what a plan owes beyond being CWL.
 # Each case starts from a plan that passes and breaks exactly one thing, so a
 # complaint can only come from what the case broke.
 eval "$(marshal paths)"
 . "$MARSHAL_LIB_DIR/assert-lib.sh"
 . "$MARSHAL_LIB_DIR/plan-lib.sh"
 find_cwltool test-check-plan.sh || exit 2
-CHECK="marshal check-plan"
+MARSHAL="$(command -v marshal)"   # absolute: cases below replace PATH
+MARSHAL_DIR="$(cd "$MARSHAL_SCRIPTS/.." && pwd)"
+CHECK="$MARSHAL check-plan"
 
 good="$TMP/good.cwl"
 cat > "$good" <<'CWL'
@@ -224,6 +226,14 @@ out="$($CHECK "$pathed" 2>&1)"; code=$?
 assert "a tool named by a path is refused" "../tools/plan-shell.cwl" "$out"
 assert "and the line says to name it bare" "bare" "$out"
 
+abs="$TMP/abs.cwl"
+sed "s|run: plan-shell.cwl|run: $MARSHAL_DIR/tools/plan-shell.cwl|" "$good" > "$abs"
+out="$($CHECK "$abs" 2>&1)"; code=$?
+[ "$code" -ne 0 ] || { echo "  FAIL exit $code on a tool named absolutely, wanted a refusal"; fails=$((fails+1)); }
+assert "an absolute tool path is refused"   "absolute" "$out"
+assert "and the line names the bare form"   "bare name" "$out"
+assert "and the sub-plan form beside it"    "beside this plan" "$out"
+
 echo
 echo "case: a run: that is not one of the three tools"
 # Anything else a `run:` names is a sub-plan, and a sub-plan is a file beside
@@ -244,6 +254,13 @@ out="$($CHECK "$(sub ../elsewhere/1-base.cwl)" 2>&1)"; code=$?
 [ "$code" -ne 0 ] || { echo "  FAIL exit 0 on a sub-plan that is not beside the plan, wanted a refusal"; fails=$((fails+1)); }
 assert "a sub-plan resolving nowhere is refused" "NOT READ" "$out"
 assert "and the line names the path"             "../elsewhere/1-base.cwl" "$out"
+
+# An absolute sub-plan is a machine path baked into a plan, which portability
+# forbids just as much - even when the file exists, even beside the plan.
+out="$($CHECK "$(sub "$TMP/1-base.cwl")" 2>&1)"; code=$?
+[ "$code" -ne 0 ] || { echo "  FAIL exit 0 on a sub-plan named absolutely, wanted a refusal"; fails=$((fails+1)); }
+assert "an absolute sub-plan is refused too"     "absolute" "$out"
+assert "and the line says to name it beside"     "beside this plan" "$out"
 
 echo
 echo "case: a plan whose texts live in files beside it"
@@ -479,9 +496,9 @@ assert "a verdict waiting above its own repair is refused" "never runs before it
 
 echo
 echo "case: the band counts characters and reads the ceiling from the environment"
-# Padded copies of the passing plan, built by the same interpreter the checker
-# runs under, so the counts the assertions ride on are exact.
-"$PLAN_PY" -c '
+# Padded copies of the passing plan, built by the same interpreter family the
+# checker runs under, so the counts the assertions ride on are exact.
+python3 -c '
 import sys
 src = open(sys.argv[1]).read()
 def pad(target, ch):
@@ -490,7 +507,7 @@ def pad(target, ch):
     return src + "# " + ch * n + "\n"
 open(sys.argv[2], "w").write(pad(int(sys.argv[4]), sys.argv[3]))
 ' "$good" "$TMP/ascii.cwl" x 2600
-"$PLAN_PY" -c '
+python3 -c '
 import sys
 src = open(sys.argv[1]).read()
 n = 2900 - len(src) - 1
@@ -513,5 +530,83 @@ echo
 echo "case: an environment ceiling nobody can read"
 out="$(PLAN_MAX_CHARS=plenty $CHECK "$good" 2>&1)"
 assert "a value that is no integer is refused" "PLAN_MAX_CHARS" "$out"
+
+echo
+echo "case: the ceiling also names itself on the command line"
+out="$($CHECK --max-chars 2000 "$TMP/ascii.cwl" 2>&1)"
+assert "a --max-chars under the band is enforced" "over the 2000 working ceiling" "$out"
+out="$(PLAN_MAX_CHARS=9000 $CHECK --max-chars 2000 "$TMP/ascii.cwl" 2>&1)"
+assert "the command line wins over the environment" "over the 2000 working ceiling" "$out"
+out="$($CHECK --max-chars plenty "$good" 2>&1)"
+assert "a --max-chars nobody can read is refused" "wanted an integer" "$out"
+
+echo
+echo "case: the checker carries a CLI of its own"
+out="$($CHECK --help 2>&1)"; code=$?
+[ "$code" -eq 0 ] || { echo "  FAIL --help exited $code, wanted 0"; fails=$((fails+1)); }
+assert "--help names the ceiling switch" "--max-chars" "$out"
+assert "and the environment that also sets it" "PLAN_MAX_CHARS" "$out"
+
+echo
+echo "case: validate-plan over a resolved copy"
+VALIDATE="$MARSHAL validate-plan"
+out="$($VALIDATE --help 2>&1)"; code=$?
+[ "$code" -eq 0 ] || { echo "  FAIL --help exited $code, wanted 0"; fails=$((fails+1)); }
+assert "names the tools switch" "--tools-dir" "$out"
+assert "and its environment form" "PLAN_TOOLS_DIR" "$out"
+assert "names the runner switch" "--cwltool" "$out"
+
+# The fixture plan names its tools bare and nothing beside it holds a copy:
+# what a bare name resolves to is --tools-dir, which defaults to the package.
+[ -e "$TMP/plan-shell.cwl" ] && { echo "  FAIL a tool file sits beside the fixture"; fails=$((fails+1)); }
+out="$(cd "$TMP" && env -u PLAN_TOOLS_DIR $VALIDATE "$good" 2>&1)"; code=$?
+[ "$code" -eq 0 ] || { echo "  FAIL exit $code with no tools dir named, wanted 0"; fails=$((fails+1)); }
+assert "the package's own tools resolve the bare names" "every plan carries" "$out"
+[ -e "$TMP/plan-shell.cwl" ] && { echo "  FAIL it copied a tool beside the plan"; fails=$((fails+1)); }
+
+out="$(cd "$TMP" && env -u PLAN_TOOLS_DIR $VALIDATE --tools-dir "$MARSHAL_DIR/tools" "$good" 2>&1)"; code=$?
+[ "$code" -eq 0 ] || { echo "  FAIL exit $code with the tools named, wanted 0"; fails=$((fails+1)); }
+assert "the standard reads it once the names resolve" "every plan carries" "$out"
+
+out="$(cd "$TMP" && env -u PLAN_TOOLS_DIR PLAN_TOOLS_DIR="$MARSHAL_DIR/tools" $VALIDATE "$good" 2>&1)"; code=$?
+[ "$code" -eq 0 ] || { echo "  FAIL exit $code with PLAN_TOOLS_DIR, wanted 0"; fails=$((fails+1)); }
+assert "the environment form sets it too" "every plan carries" "$out"
+
+empty="$TMP/no-tools"; mkdir -p "$empty"
+out="$(cd "$TMP" && env -u PLAN_TOOLS_DIR $VALIDATE --tools-dir "$empty" "$good" 2>&1)"; code=$?
+[ "$code" -eq 1 ] || { echo "  FAIL exit $code on a tools dir holding nothing, wanted 1"; fails=$((fails+1)); }
+assert "a tools dir without the file is refused" "plan-shell.cwl" "$out"
+assert "and the dir it looked in is named" "$empty" "$out"
+
+out="$(cd "$TMP" && env -u PLAN_TOOLS_DIR PLAN_TOOLS_DIR="$empty" $VALIDATE --tools-dir "$MARSHAL_DIR/tools" "$good" 2>&1)"; code=$?
+[ "$code" -eq 0 ] || { echo "  FAIL exit $code where the command line should win, wanted 0"; fails=$((fails+1)); }
+assert "the command line wins over the environment" "every plan carries" "$out"
+
+out="$(cd "$TMP" && env -u PLAN_TOOLS_DIR $VALIDATE 2>&1)"; code=$?
+[ "$code" -eq 2 ] || { echo "  FAIL exit $code with no plan named, wanted 2"; fails=$((fails+1)); }
+out="$(cd "$TMP" && env -u PLAN_TOOLS_DIR $VALIDATE "$TMP/none.cwl" 2>&1)"; code=$?
+[ "$code" -eq 2 ] || { echo "  FAIL exit $code on an unreadable plan, wanted 2"; fails=$((fails+1)); }
+
+# CWLTOOL in the environment names the runner, and --cwltool on the command line beats it.
+out="$(cd "$TMP" && CWLTOOL=/nonexistent $VALIDATE --cwltool "$(command -v cwltool)" "$good" 2>&1)"; code=$?
+[ "$code" -eq 0 ] || { echo "  FAIL exit $code with --cwltool over CWLTOOL, wanted 0"; fails=$((fails+1)); }
+assert "--cwltool wins over CWLTOOL" "every plan carries" "$out"
+
+# No cwltool anywhere it can be found.
+out="$(cd "$TMP" && env -u PLAN_TOOLS_DIR -u CWLTOOL PATH=/usr/bin:/bin "$MARSHAL" validate-plan "$good" 2>&1)"; code=$?
+[ "$code" -eq 2 ] || { echo "  FAIL exit $code with no cwltool, wanted 2"; fails=$((fails+1)); }
+assert "the refusal names the runner" "no cwltool" "$out"
+assert "and the install that supplies it" "agentic-skills-tools[marshal]" "$out"
+assert_not "and no installer of its own is named" "install-runner" "$out"
+
+echo
+echo "case: the environment has no ruamel.yaml"
+# -S skips site, so site-packages - where the environment holds ruamel.yaml -
+# is out of reach. Only the package itself is put back on the path.
+onlypkg="$TMP/onlypkg"; mkdir -p "$onlypkg"; ln -s "$MARSHAL_DIR/.." "$onlypkg/agentic_skills_tools"
+out="$(PYTHONPATH="$onlypkg" python3 -S -m agentic_skills_tools.marshal.check_plan "$good" 2>&1)"; code=$?
+[ "$code" -eq 1 ] || { echo "  FAIL exit $code without ruamel.yaml, wanted 1"; fails=$((fails+1)); }
+assert "one clean line names the install" "agentic-skills-tools[marshal]" "$out"
+assert_not "and no traceback is shown" "Traceback" "$out"
 
 done_ test-check-plan.sh

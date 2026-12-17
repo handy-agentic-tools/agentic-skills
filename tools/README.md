@@ -23,6 +23,7 @@ standard library. Playwright browsers are downloaded separately (`playwright ins
 | `design-maker` | design-token lint |
 | `wiki-keeper` | page extraction into the wiki |
 | `memory-archiver` | memory archiving |
+| `cli-watcher` | Claude Code changelog entries newer than a version |
 
 Every group answers `<group> --help`, and `<group> doctor` lists the external tools it
 needs (git, node, gh, jq, defuddle ...) with an install hint for each missing one.
@@ -51,7 +52,7 @@ bash publication/release-ready.sh [SKILL_MAKER_DIR]
 ```
 
 Run it before a release. It installs `./tools[all]` into a fresh venv, runs
-`<group> --help` and `<group> doctor` for all seven groups, then `run-all.sh` with
+`<group> --help` and `<group> doctor` for all eight groups, then `run-all.sh` with
 `STRICT=1`, and exits non-zero on any failure.
 
 ## Worked example

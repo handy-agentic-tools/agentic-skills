@@ -26,6 +26,7 @@ guild = "agentic_skills_tools.guild.cli:main"
 design-maker = "agentic_skills_tools.design_maker.cli:main"
 wiki-keeper = "agentic_skills_tools.wiki_keeper.cli:main"
 memory-archiver = "agentic_skills_tools.memory_archiver.cli:main"
+cli-watcher = "agentic_skills_tools.cli_watcher.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

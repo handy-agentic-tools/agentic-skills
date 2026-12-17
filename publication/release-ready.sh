@@ -18,7 +18,7 @@ python3 -m venv "$VENV" || exit 1
 export PATH="$VENV/bin:$PATH"
 
 failed=()
-for g in marshal skill-maker docs-keeper guild design-maker wiki-keeper memory-archiver; do
+for g in marshal skill-maker docs-keeper guild design-maker wiki-keeper memory-archiver cli-watcher; do
   for sub in --help doctor; do
     echo "== $g $sub"
     "$g" "$sub" || failed+=("$g $sub")

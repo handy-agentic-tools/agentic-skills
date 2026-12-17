@@ -90,7 +90,7 @@ def steps_and_commits(log_text, start):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(
-        prog="marshal " + ME,
+        prog="marshal " + ME, allow_abbrev=False,
         description="Runs a plan. Exit codes: 0 ok, 1 refusal, 2 usage.",
         epilog="Anything after the plan that this runner does not know is handed"
                " to cwltool as the run's own inputs (--looked pass, ...).")

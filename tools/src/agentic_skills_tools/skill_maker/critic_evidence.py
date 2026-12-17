@@ -30,7 +30,7 @@ for `--structure` and `--selection`.
 `--local` and `--global` emit the whole `args` object gates 2 to 5 take: the four
 extracts above, `rules` keyed by every agent type `workflows/review-gates.js` spawns,
 `subject`, `scope` and `frontmatterTouched`. `--local` cuts the sections and the
-segments to the ones the ref's diff reaches, from the line spans this script minted
+segments to the ones the given git revision's diff reaches, from the line spans this script minted
 them with, so the mapping comes from the code that made the ids rather than from a
 caller reconstructing it. `--global` leaves every one of them in.
 
@@ -40,7 +40,7 @@ Usage, which must match the commands SKILL.md documents:
     skill-maker critic-evidence --segments <skill-dir>
     skill-maker critic-evidence --sections <skill-dir>
     skill-maker critic-evidence --rules <agent-name> <skill-dir>
-    skill-maker critic-evidence --local <ref> <skill-dir>
+    skill-maker critic-evidence --local <git-rev> <skill-dir>
     skill-maker critic-evidence --global <skill-dir>
 """
 
@@ -520,7 +520,7 @@ def git_output(root, *argv):
 
 
 def touched_lines(ref, root):
-    """Every line of the subject the ref's diff reaches, keyed by path under the skill."""
+    """Every line of the subject the given git revision's diff reaches, keyed by path under the skill."""
     root = Path(root).resolve()
     prefix = git_output(root, "rev-parse", "--show-prefix").strip()
     diff = git_output(root, "diff", "--unified=0", ref, "--", ".")
@@ -607,7 +607,7 @@ def main(argv=None):
     group.add_argument("--segments", action="store_true")
     group.add_argument("--sections", action="store_true")
     group.add_argument("--rules", nargs=2, metavar=("AGENT_NAME", "SKILL_DIR"))
-    group.add_argument("--local", nargs=2, metavar=("REF", "SKILL_DIR"))
+    group.add_argument("--local", nargs=2, metavar=("GIT-REV", "SKILL_DIR"))
     group.add_argument("--global", dest="global_", action="store_true")
     ap.add_argument("skill_dir", nargs="?")
     a = ap.parse_args(argv)

@@ -485,7 +485,7 @@ def test_sections_print_as_json(tmp):
 def test_usage_documents_every_mode_the_skill_quotes(tmp):
     usage = critic_evidence.USAGE
     for mode in ("--segments <skill-dir>", "--sections <skill-dir>",
-                 "--local <ref> <skill-dir>", "--global <skill-dir>"):
+                 "--local <git-rev> <skill-dir>", "--global <skill-dir>"):
         testrun.expect("mode documented",
                        f"skill-maker critic-evidence {mode}" in usage, mode)
 

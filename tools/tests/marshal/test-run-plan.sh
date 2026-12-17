@@ -1189,4 +1189,59 @@ out="$(cd "$pop" && PLAN_RUN_DIR="$TMP/rpop" $RUN plans/2-notes.cwl 2>&1)"; code
 assert "the sub-plan's commit is the run's" "add VERSION" "$(git -C "$pop" log --format=%s)"
 assert "and so is the one that waited on it" "open the release notes" "$(git -C "$pop" log --format=%s)"
 
+echo
+echo "case: a plan input whose name starts like a runner option"
+# argparse would read --run as --run-dir and --cl as --claude. The runner must
+# hand both to the plan unchanged.
+fresh c-abbrev
+cat > "$TMP/c-abbrev/plans/3-abbrev.cwl" <<'CWL'
+cwlVersion: v1.2
+class: Workflow
+$namespaces:
+  plan: https://x/plan#
+# This plan exists for one test. Its two inputs are named run and cl on purpose.
+# The runner has the options --run-dir and --claude. A parser that accepts a
+# prefix of an option would take the inputs for those options and hide them
+# from the plan. Each step runs the command that its input carries, and its
+# check proves that the command ran in the repository.
+label: Run the commands that the inputs run and cl carry, then check the second file.
+plan:issue: 3
+plan:importance: 4
+plan:scope: 1
+plan:paths:
+  - ran.txt
+  - cl.txt
+plan:estimate: 10k
+inputs:
+  repo: string
+  run: string
+  cl: string
+steps:
+  first:
+    label: the run input writes ran.txt
+    run: plan-shell.cwl
+    in:
+      repo: repo
+      done_when: {default: "test -f ran.txt"}
+      command: run
+    out: [log]
+  second:
+    label: '[1] the cl input wrote cl.txt'
+    plan:tier: 1
+    run: plan-shell.cwl
+    in:
+      repo: repo
+      after: first/log
+      done_when: {default: "test -f cl.txt"}
+      command: cl
+    out: [log]
+outputs:
+  done: {type: File, outputSource: second/log}
+CWL
+out="$(cd "$TMP/c-abbrev" && PLAN_RUN_DIR="$TMP/rd-abbrev" $RUN plans/3-abbrev.cwl --run 'echo a > ran.txt' --cl 'echo b > cl.txt' 2>&1)"; code=$?
+[ "$code" -eq 0 ] || { echo "  FAIL exit $code, wanted 0"; echo "$out" | tail -15; fails=$((fails+1)); }
+[ -f "$TMP/c-abbrev/ran.txt" ] || { echo "  FAIL --run did not reach the plan"; fails=$((fails+1)); }
+[ -f "$TMP/c-abbrev/cl.txt" ] || { echo "  FAIL --cl did not reach the plan"; fails=$((fails+1)); }
+[ -e "$TMP/c-abbrev/echo a > ran.txt" ] && { echo "  FAIL --run became --run-dir"; fails=$((fails+1)); }
+
 done_ test-run-plan.sh

@@ -22,7 +22,7 @@ plan:estimate: 40k
 
 inputs:
   repo: string
-  # run-plan.sh forwards these two for inputs a plan declares
+  # run-plan forwards these two for inputs a plan declares
   claude: {type: string, default: ""}
   home: {type: string, default: ""}
   read_it: {type: string, default: ""}

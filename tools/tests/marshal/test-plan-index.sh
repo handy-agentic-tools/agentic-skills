@@ -48,6 +48,21 @@ assert "both declared paths come out"        "app/one.rb,app/shared.rb" "$out"
 assert "the goal closes the row"             "goal of app/one.rb" "$out"
 
 echo
+echo "case: the mode also names itself in the environment"
+out="$($IDX --inputs "$a" 2>&1)"; code=$?
+[ "$code" -eq 0 ] || { echo "  FAIL --inputs exit $code, wanted 0"; fails=$((fails+1)); }
+assert "--inputs prints the workflow input names" "repo" "$out"
+env_out="$(PLAN_INDEX_MODE=inputs $IDX "$a" 2>&1)"
+assert "PLAN_INDEX_MODE=inputs prints the same" "$out" "$env_out"
+env_out="$(PLAN_INDEX_MODE=inputs $IDX --findings "$a" 2>&1)"
+assert_not "the command line wins over the environment" "$out" "$env_out"
+out="$(PLAN_INDEX_MODE=nonsense $IDX "$a" 2>&1)"; code=$?
+[ "$code" -eq 2 ] || { echo "  FAIL a PLAN_INDEX_MODE nobody can read exited $code, wanted 2"; fails=$((fails+1)); }
+assert "and the refusal names the variable" "PLAN_INDEX_MODE" "$out"
+out="$($IDX 2>&1)"; code=$?
+[ "$code" -eq 2 ] || { echo "  FAIL no plan exited $code, wanted 2"; fails=$((fails+1)); }
+
+echo
 echo "case: a path two in-flight plans claim"
 out="$(printf '%s' "$open_all" | $COLL "$a" "$b" "$c" 2>&1)"; code=$?
 [ "$code" -eq 1 ] || { echo "  FAIL exit $code, wanted 1"; fails=$((fails+1)); }

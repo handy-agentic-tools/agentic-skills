@@ -37,7 +37,7 @@ queue='[{"number":1,"labels":[{"name":"planned"}]},
 say() { printf '\n\033[1m== %s\033[0m\n' "$1"; }
 
 say "1. every plan is valid CWL and carries what the rules ask for"
-bash "$S/validate-plan.sh" "$work/plans/"[0-9]*.cwl || exit 1
+marshal validate-plan "$work/plans/"[0-9]*.cwl || exit 1
 
 say "2. which plans may not run at once"
 printf '%s' "$queue" | bash "$Q/check-collisions.sh" "$work/plans/"[0-9]*.cwl
@@ -47,10 +47,10 @@ say "3. which of them to start"
 printf '%s' "$queue" | bash "$Q/rank-plans.sh" "$work/plans/"[0-9]*.cwl
 
 say "4. running the highest-ranked plan - it will halt"
-(cd "$work" && bash "$S/run-plan.sh" plans/1-greet.cwl 2>&1) | tail -20
+(cd "$work" && marshal run-plan plans/1-greet.cwl 2>&1) | tail -20
 
 say "5. the same command, with the answer that was asked for"
-(cd "$work" && bash "$S/run-plan.sh" plans/1-greet.cwl --wording_ok pass 2>&1) | tail -12
+(cd "$work" && marshal run-plan plans/1-greet.cwl --wording_ok pass 2>&1) | tail -12
 
 say "what landed"
 git -C "$work" log --oneline

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Every plan this skill ships, checked the way a repo's own plans are checked.
 # The plans are read where they sit: a plan names its tools by their bare names
-# and validate-plan.sh stages each one with those tools beside it, so nothing
-# has to be copied into a directory first for the names to resolve.
+# and validate-plan resolves them from the package's own tools/ directory, so
+# nothing has to be copied into a directory first for the names to resolve.
 set -uo pipefail
 me=validate-examples.sh
 . "$MARSHAL_LIB_DIR/plan-lib.sh"
@@ -18,7 +18,7 @@ for dir in "$HERE"/../examples/*/plans; do
   [ -e "$1" ] || { echo "NOT READ  examples/$name  holds no plan"; rc=1; continue; }
   seen=$((seen + $#))
   printf '%s:\n' "$name"
-  bash "$HERE/validate-plan.sh" "$@" | sed 's/^/  /' || rc=1
+  "$MARSHAL_PY" -m agentic_skills_tools.marshal.validate_plan "$@" | sed 's/^/  /' || rc=1
 done
 
 # A clean line over nothing is the failure this whole skill is about: it asserts

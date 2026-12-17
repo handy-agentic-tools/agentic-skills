@@ -16,4 +16,12 @@ out="$(env -u MARSHAL_SCRIPTS -u MARSHAL_LIB_DIR -u MARSHAL_PY PLAN_EXAMPLE_DIR=
 assert "it reaches the end" "the project is at $TMP/ex" "$out"
 assert "it validates the plans" "every plan is valid CWL" "$out"
 
+# The seed must ignore the default run dir of every plan, or the run refuses on a dirty tree.
+seed="$MARSHAL_SCRIPTS/../examples/small-project/seed"
+chk="$TMP/ign"; mkdir -p "$chk/plans/1-greet.plan-run" && git -C "$chk" init -q && cp "$seed/.gitignore" "$chk/"
+: > "$chk/plans/1-greet.plan-run/base"
+git -C "$chk" check-ignore -q plans/1-greet.plan-run/base \
+  && echo "  ok   the seed ignores plans/<stem>.plan-run/" \
+  || { echo "  FAIL the seed does not ignore plans/1-greet.plan-run/"; fails=$((fails+1)); }
+
 done_ test-example.sh

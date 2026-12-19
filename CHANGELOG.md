@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.17.0 (2026-12-19)
+
+Install and run belong to the project.
+
+- The plan commands are Python CLIs. The project chooses the install location (#8).
+- `plan-build.cwl` delivers the step's skill as the system prompt (#5).
+
 ## 0.16.0 (2026-12-19)
 
 The package tells the truth about what it ships.

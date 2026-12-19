@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.16.0 (2026-12-19)
+
+The package tells the truth about what it ships.
+
+- `critic-evidence --local` takes a git revision, not a ref (#7).
+- The 581-request figure in skill-maker is labelled an unsourced assumption (#6).
+- The `GATE_AGENTS` docstring in skill-maker scopes to gate critics (#4).
+
 ## 0.15.0 (2026-12-19)
 
 The agent knows the current CLI.
